@@ -34,10 +34,6 @@ class Family(str, Enum):
     #: The subsumption order or lattice of concept descriptions is embedded directly.
     #: Example: CatE.
     ORDER = "order"
-    #: The ontology is compiled to a propositional circuit and the probability that it holds
-    #: is computed by differentiable weighted model counting from the probabilities that a
-    #: neural network gives to ground atoms. Nothing is embedded. Examples: Moose.
-    NEUROSYMBOLIC = "neurosymbolic"
     #: Concept embeddings are produced by a (fine-tuned) language model from textual
     #: labels. Examples: HiT, OnT.
     LANGUAGE_MODEL = "language_model"

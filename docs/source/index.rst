@@ -113,7 +113,6 @@ If you used mOWL in your work, please consider citing `this article <https://doi
    embedding_el/index
    embedding_alc/index
    geometric/index
-   nesy/index
    methods/index
    nesy/index
    logic/index
