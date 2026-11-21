@@ -55,5 +55,7 @@ setuptools.setup(
         "lm": ["sentence-transformers"],
         # Convex-programme methods (mowl.models.BoxLitE)
         "convex": ["cvxpy"],
+        # Model-counting neuro-symbolic methods (mowl.nesy)
+        "nesy": ["pysdd"],
     },
 )

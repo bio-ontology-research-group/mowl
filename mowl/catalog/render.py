@@ -15,6 +15,7 @@ FAMILY_TITLES = {
     Family.FUZZY: "Fuzzy and model-sampling methods",
     Family.ORDER: "Order and lattice embeddings",
     Family.ALGEBRAIC: "Algebraic methods (subspaces, distributions)",
+    Family.NEUROSYMBOLIC: "Neuro-symbolic methods (compiled circuits, model counting)",
     Family.LANGUAGE_MODEL: "Language-model based methods",
     Family.GRAPH: "Graph-based methods",
     Family.SYNTACTIC: "Syntactic (corpus-based) methods",
