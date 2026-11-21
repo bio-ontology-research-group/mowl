@@ -115,6 +115,7 @@ If you used mOWL in your work, please consider citing `this article <https://doi
    geometric/index
    nesy/index
    methods/index
+   nesy/index
    logic/index
    training/index
    evaluation/index
