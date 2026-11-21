@@ -40,6 +40,10 @@ class Family(str, Enum):
     #: Concepts are subspaces, distributions, or other non-region algebraic objects.
     #: Example: E2R (quantum logic).
     ALGEBRAIC = "algebraic"
+    #: The ontology is compiled to a logical circuit (a knowledge compilation target such
+    #: as an SDD) whose weighted model count is a differentiable function of the
+    #: probabilities of ground atoms. Examples: Baobab.
+    NEUROSYMBOLIC = "neurosymbolic"
 
 
 class Status(str, Enum):

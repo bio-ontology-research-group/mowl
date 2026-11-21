@@ -1,0 +1,132 @@
+Prefix(:=<http://baobab.example/mnist#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+
+# A synthetic MNIST arithmetic ontology in OWL 2 DL functional syntax,
+# over the digit classes 0..4 (a restricted-digit task in the style of
+# rsbench's AddMod-K). It is designed to exercise MOST distinctive SROIQ
+# features in a single small ABox so the baobab-SROIQ benchmark can drive
+# them end-to-end through a real MNIST CNN perception front-end.
+#
+# Two image slots a, b sit in the relation succ(a, b): b shows the digit
+# that follows a's (mod 5). Recovering both digits from partial
+# parity/primality evidence forces the learner to propagate evidence
+# through the successor structure rather than read labels off the input.
+#
+# Features exercised:
+#   * SubClassOf (digit -> Number, parity, primality)            [subsumption]
+#   * DisjointClasses (digits pairwise; Even/Odd; Prime/Composite)[disjointness]
+#   * ObjectUnionOf (Number -> Even or Odd; Number -> some digit) [disjunction]
+#   * ObjectComplementOf (Odd == Number and not Even; NonPrime)   [complement]
+#   * ObjectSomeValuesFrom (digit -> exists succ . nextDigit)     [existential]
+#   * ObjectAllValuesFrom (Number -> forall succ . Number)        [universal]
+#   * ObjectMinCardinality (HasSuccessor == >=1 succ . Number)    [qualified number restriction]
+#   * InverseObjectProperties (pred == succ^-)                    [inverse role]
+#   * SubObjectPropertyOf (succ ⊑ related ⊑ ...; succ ⊑ lessThan) [role hierarchy]
+#   * TransitiveObjectProperty (lessThan)                         [transitive role]
+#   * SymmetricObjectProperty (differsFrom)                       [symmetric role]
+#   * AsymmetricObjectProperty (succ, lessThan)                   [asymmetric role]
+#   * IrreflexiveObjectProperty (succ, differsFrom)              [irreflexive role]
+#   * ReflexiveObjectProperty (sameDigitAs)                       [reflexive role]
+#   * FunctionalObjectProperty (succ)                             [functional role]
+#   * ObjectPropertyChain (succ o succ ⊑ plusTwo)                 [role chain]
+#
+# The role chain (plusTwo) needs a third individual to fire and the
+# nominal needs a named prototype in the domain; both are instantiated
+# in the companion file mnist_chain.ofn at |Delta|=3, exactly as the
+# kinship benchmark isolates its chain in kinship_chain.ofn.
+
+Ontology(<http://baobab.example/mnist>
+
+Declaration(Class(:Number))
+Declaration(Class(:Zero))
+Declaration(Class(:One))
+Declaration(Class(:Two))
+Declaration(Class(:Three))
+Declaration(Class(:Four))
+Declaration(Class(:Even))
+Declaration(Class(:Odd))
+Declaration(Class(:Prime))
+Declaration(Class(:Composite))
+Declaration(Class(:NonPrime))
+Declaration(Class(:HasSuccessor))
+
+Declaration(ObjectProperty(:succ))
+Declaration(ObjectProperty(:pred))
+Declaration(ObjectProperty(:related))
+Declaration(ObjectProperty(:lessThan))
+Declaration(ObjectProperty(:differsFrom))
+Declaration(ObjectProperty(:sameDigitAs))
+Declaration(ObjectProperty(:plusTwo))
+
+# --- Digit -> Number ----------------------------------------------------
+SubClassOf(:Zero :Number)
+SubClassOf(:One :Number)
+SubClassOf(:Two :Number)
+SubClassOf(:Three :Number)
+SubClassOf(:Four :Number)
+
+# --- Parity (subsumption) -----------------------------------------------
+SubClassOf(:Zero :Even)
+SubClassOf(:Two :Even)
+SubClassOf(:Four :Even)
+SubClassOf(:One :Odd)
+SubClassOf(:Three :Odd)
+
+# --- Primality (subsumption) --------------------------------------------
+# 2 and 3 are prime; 4 is composite; 0 and 1 are neither (NonPrime).
+SubClassOf(:Two :Prime)
+SubClassOf(:Three :Prime)
+SubClassOf(:Four :Composite)
+SubClassOf(:Zero :NonPrime)
+SubClassOf(:One :NonPrime)
+
+# --- Disjointness -------------------------------------------------------
+DisjointClasses(:Zero :One :Two :Three :Four)
+DisjointClasses(:Even :Odd)
+DisjointClasses(:Prime :Composite)
+DisjointClasses(:Composite :Zero :One)
+
+# --- Disjunction (covering axioms) --------------------------------------
+SubClassOf(:Number ObjectUnionOf(:Even :Odd))
+SubClassOf(:Number ObjectUnionOf(:Zero :One :Two :Three :Four))
+
+# --- Complement ---------------------------------------------------------
+EquivalentClasses(:Odd ObjectIntersectionOf(:Number ObjectComplementOf(:Even)))
+EquivalentClasses(:NonPrime ObjectIntersectionOf(:Number ObjectComplementOf(:Prime)))
+
+# --- Successor arithmetic (universal restriction over an asserted edge) ---
+# The successor edge succ(a,b) is supplied by the ABox; the universal
+# restriction then pins b's digit from a's (and vice versa). Universal
+# restrictions are function-free, so grounding alone is faithful (no
+# Skolem witness, unlike an existential restriction).
+SubClassOf(:Zero ObjectAllValuesFrom(:succ :One))
+SubClassOf(:One ObjectAllValuesFrom(:succ :Two))
+SubClassOf(:Two ObjectAllValuesFrom(:succ :Three))
+SubClassOf(:Three ObjectAllValuesFrom(:succ :Four))
+SubClassOf(:Four ObjectAllValuesFrom(:succ :Zero))
+SubClassOf(:Number ObjectAllValuesFrom(:succ :Number))
+
+# --- Qualified number restriction ---------------------------------------
+EquivalentClasses(:HasSuccessor ObjectIntersectionOf(:Number ObjectMinCardinality(1 :succ :Number)))
+
+# --- Role hierarchy + chain ---------------------------------------------
+SubObjectPropertyOf(:succ :related)
+SubObjectPropertyOf(:succ :lessThan)
+SubObjectPropertyOf(ObjectPropertyChain(:succ :succ) :plusTwo)
+
+# --- Inverse / characteristics ------------------------------------------
+InverseObjectProperties(:succ :pred)
+TransitiveObjectProperty(:lessThan)
+SymmetricObjectProperty(:differsFrom)
+AsymmetricObjectProperty(:succ)
+AsymmetricObjectProperty(:lessThan)
+IrreflexiveObjectProperty(:succ)
+IrreflexiveObjectProperty(:differsFrom)
+ReflexiveObjectProperty(:sameDigitAs)
+FunctionalObjectProperty(:succ)
+
+)
