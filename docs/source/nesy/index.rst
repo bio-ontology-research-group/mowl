@@ -5,3 +5,4 @@ Neuro-symbolic learning by model counting
    :maxdepth: 1
 
    alc_circuit
+   moose
