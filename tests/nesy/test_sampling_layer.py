@@ -114,14 +114,14 @@ def test_moose_losses_accept_the_sampling_layer():
             assert got_grad.numpy() == pytest.approx(want_grad.numpy(), rel=1e-8, abs=1e-12)
 
 
-def _bird_ontology():
+def _bird_ontology(name="bird"):
     """Bird ⊑ Flying ⊔ Penguin, Penguin ⊑ ¬Flying, Bird(tweety): needs auxiliary atoms."""
     from java.util import HashSet
     from mowl.owlapi import OWLAPIAdapter
     ns = "http://mowl.borg/sampling-test#"
     ad = OWLAPIAdapter()
     f = ad.data_factory
-    ont = ad.create_ontology("http://mowl.borg/sampling-test/bird")
+    ont = ad.create_ontology(f"http://mowl.borg/sampling-test/{name}")
     bird, flying, penguin = (ad.create_class(ns + n) for n in ("Bird", "Flying", "Penguin"))
     tweety = ad.create_individual(ns + "tweety")
     union = HashSet()
@@ -169,6 +169,40 @@ def test_baobab_semantic_loss_accepts_the_sampling_layer():
     assert semantic_loss(None, probs, wmc=layer).item() == \
         pytest.approx(semantic_loss(unprojected, probs).item(), rel=1e-9)
     assert semantic_loss(unprojected, probs).item() > semantic_loss(compiled, probs).item()
+
+
+def test_baobab_atoms_as_assertions_and_hermit_as_the_oracle():
+    """The observable atoms of a Baobab ground theory as OWL assertions (short names
+    resolved to IRIs), and HermiT on them against the SAT oracle on the ground theory
+    with the auxiliary atoms open: the same answer on all eight worlds, and the same
+    probability as the compiled, projected circuit."""
+    from mowl.nesy.baobab import compile_ontology
+    from mowl.nesy.sampling import (ReasonerOracle, SatOracle, baobab_assertions,
+                                    ground_baobab)
+    ns = "http://mowl.borg/sampling-test#"
+    ont = _bird_ontology("bird-reasoner")
+    before = int(ont.getAxiomCount())
+    ground = ground_baobab(ont)
+    assertions = baobab_assertions(ground, ont)
+    assert list(assertions) == ground.observable
+    assert assertions["Penguin(tweety)"] == ("class", ns + "Penguin", ns + "tweety")
+    oracle = ReasonerOracle(ont, assertions, reasoner="hermit")
+    sat = SatOracle(ground.theory)
+    worlds = sc.all_worlds(3)
+    full = np.full((8, len(sat.atoms)), -1, dtype=np.int8)
+    full[:, [sat.index[a] for a in oracle.atoms]] = worlds
+    expected = sat.consistent(full)
+    assert (oracle.consistent(worlds) == expected).all()
+    assert 0 < expected.sum() < 8
+    # Bird(tweety) is asserted: exactly one of Flying and Penguin, and Bird, must hold
+    assert expected.sum() == 2
+    compiled = compile_ontology(ont)
+    probs = torch.tensor(sc.probabilities(compiled.n_atoms, seed=30), dtype=torch.float64)
+    layer = SamplingWmc(oracle, ExactEnumeration(), atom_order=compiled.atom_names)
+    assert layer(probs).item() == pytest.approx(
+        compiled.consistency_probability(probs).item(), rel=1e-9)
+    oracle.dispose()
+    assert int(ont.getAxiomCount()) == before
 
 
 def test_entailment_probability_against_enumeration():
