@@ -18,6 +18,7 @@ FAMILY_TITLES = {
     Family.LANGUAGE_MODEL: "Language-model based methods",
     Family.GRAPH: "Graph-based methods",
     Family.SYNTACTIC: "Syntactic (corpus-based) methods",
+    Family.NEUROSYMBOLIC: "Neuro-symbolic methods (model counting)",
 }
 
 STATUS_LABELS = {
