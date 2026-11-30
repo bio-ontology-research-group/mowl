@@ -7,7 +7,8 @@
     python -m mowl.benchmarks methods BENCHMARK
     python -m mowl.benchmarks published BENCHMARK [--method KEY] [--format FMT]
     python -m mowl.benchmarks run BENCHMARK --method KEY --epochs N --seed S \\
-        --device cuda --param embed_dim=200 --param learning_rate=0.001 --out result.json
+        --device cuda --param embed_dim=200 --param learning_rate=0.001 --out result.json \\
+        [--recipe SOURCE[:NAME]] [--implementation NAME --plugin MODULE]
     python -m mowl.benchmarks compare result.json [--method KEY] [--format FMT]
     python -m mowl.benchmarks compare-methods BENCHMARK [--methods a,b] [--epochs N] \\
         [--seeds 0,1,2] [--device cuda] [--out-dir DIR]
@@ -77,6 +78,10 @@ def _build_parser():
                         "has several recipes (e.g. DELE's model variants)")
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--device", default="cpu")
+    p.add_argument("--gpu-memory-fraction", type=float, default=None,
+                   help="cap this run at a fraction of the memory of each GPU (for several "
+                        "runs on one GPU: a run that searches for the largest batch that "
+                        "fits then stops at its share instead of taking all memory)")
     p.add_argument("--param", action="append", default=[], type=parse_assignment,
                    help="model keyword argument name=value (repeatable)")
     p.add_argument("--dataset-param", action="append", default=[], type=parse_assignment)
@@ -87,11 +92,19 @@ def _build_parser():
                         "(key:{\"name\": value}); repeat to combine regimes")
     p.add_argument("--validate-every", type=int, default=None)
     p.add_argument("--no-select-best", action="store_true",
-                   help="keep the last epoch instead of the best validation loss")
+                   help="keep the last epoch instead of the best validation epoch (the rule is "
+                        "--param validation_criterion=separation|loss)")
     p.add_argument("--workdir", default=None, help="directory for checkpoints")
     p.add_argument("--jvm-memory", default="8g")
     p.add_argument("--out", default=None, help="write the result as JSON here")
     p.add_argument("--format", default="text", choices=("text", "markdown", "rst"))
+    p.add_argument("--implementation", default="parts",
+                   help="which implementation of the method to run: 'parts' (default, "
+                        "the combination of parts users get) or one registered by a "
+                        "plugin, e.g. 'baseline' (with --plugin mowl.baselines.benchmarks)")
+    p.add_argument("--plugin", action="append", default=[], metavar="MODULE",
+                   help="import this module first (it may register implementations, "
+                        "model families, benchmarks or recipes); repeatable")
 
     p = sub.add_parser("compare-methods",
                        help="run every method that supports a benchmark's tasks on it")
@@ -158,7 +171,15 @@ def main(argv=None):
         print(report.published_table(args.benchmark, fmt=args.format, method=args.method),
               end="")
     elif args.command == "run":
+        from mowl.benchmarks.implementations import load_plugins
         from mowl.benchmarks.runner import run_benchmark
+        load_plugins(args.plugin)
+        if args.gpu_memory_fraction is not None:
+            import torch
+            if torch.cuda.is_available():
+                for index in range(torch.cuda.device_count()):
+                    torch.cuda.set_per_process_memory_fraction(
+                        args.gpu_memory_fraction, index)
         result = run_benchmark(
             args.benchmark, method=args.method, model_kwargs=dict(args.param),
             epochs=args.epochs, seed=args.seed, device=args.device,
@@ -166,7 +187,7 @@ def main(argv=None):
             dataset_kwargs=dict(args.dataset_param) or None,
             protocol_kwargs=dict(args.protocol_param) or None,
             validate_every=args.validate_every, select_best=not args.no_select_best,
-            recipe=args.recipe,
+            recipe=args.recipe, implementation=args.implementation,
             workdir=args.workdir, jvm_memory=args.jvm_memory)
         if args.out:
             result.save(args.out)

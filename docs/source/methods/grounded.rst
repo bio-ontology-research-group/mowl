@@ -72,6 +72,175 @@ model without a reasoner; ``evaluate_model(use_reasoner=True)`` adds the compari
 the canonical model (existence of witnesses, dead elements, faithfulness on named classes,
 and whether the model is exact).
 
+Made of parts
+-------------
+
+GroundedEL is a combination of the parts of :mod:`mowl.representation`
+(:mod:`~mowl.representation.library.grounded_parts`); each part is an object with its own
+tables, combined by :class:`mowl.nn.GroundedELModule`:
+
+* the **element domain** (``ElementDomain``), the part the others share: the positions of the
+  elements, their deadness and the temperature of the soft memberships;
+* the **class model** (``BoxUnionClasses``): a union of boxes per class;
+* the **relation model**: a union of products of boxes (``ProductBoxRelations``,
+  ``role_mode="product"``) or of boxes of translations (``TranslationBoxRelations``,
+  ``role_mode="translation"``);
+* the **measure** (``UnionDepth``): the signed depth of a point in a union of boxes, its soft
+  reading :math:`\sigma(\text{depth}/\tau)` and its crisp reading;
+* the **individual model**: the point of the individual's element.
+
+The **objective** is :class:`~mowl.representation.library.grounded_objective.GroundedObjective`:
+for every axiom form an element term, a rule in a fuzzy logic at sampled elements
+(:mod:`mowl.nn.el.grounded.constraints`,
+:class:`~mowl.representation.library.grounded_logic.LukasiewiczRules`: the premises, the life
+of the element and the conclusion), and a region term, a depth hinge at points sampled in the
+regions of the left-hand side
+(:class:`~mowl.representation.library.grounded_logic.DepthHinges`), plus the minimality
+regulariser. Which elements and which points a step reads are two parts of their own,
+:class:`~mowl.representation.library.grounded_sampling.ElementSampler` and
+:class:`~mowl.representation.library.grounded_sampling.RegionSampler`. The training regime is
+the composition of the section below, the evaluation regime of ``crisp_report``
+:class:`~mowl.representation.library.grounded_evaluation.CrispViolations`. Each is
+swappable: the logic by ``logic=`` (``"godel"``, ``"product"``), the class model, relation
+model and measure by ``class_model=``, ``relation_model=``, ``measure=`` (or ``role_mode``,
+``agg``), the objective, the samplers and the evaluation regime by ``objective=``,
+``element_sampler=``, ``region_sampler=``, ``crisp_regime=`` (or their options such as
+``n_region_samples``, ``neg_weight``), the training regime by a
+:class:`~mowl.training.ComposedRegime`. The query algebra (:mod:`mowl.nn.el.grounded.queries`)
+reads the geometry through the methods of the parts.
+
+.. testcode::
+
+   from mowl.models import GroundedEL
+   from mowl.representation.library.grounded_sampling import RegionSampler
+
+   swapped = GroundedEL.from_tables(
+       {"A": 0, "B": 1}, {"r": 0}, gci0=[[0, 1]], gci2=[[0, 0, 1]], embed_dim=2,
+       relation_model="box of translations", region_sampler=RegionSampler(n_samples=1),
+       log_every=0)
+   print(type(swapped.module.relation_model).__name__, swapped.role_mode)
+
+.. testoutput::
+
+   TranslationBoxRelations translation
+
+.. testcode::
+
+   from mowl.representation import METHODS
+
+   module = METHODS["grounded"](4, 2, 6, 4, role_mode="translation")
+   print(module.parts["classes"], "|", module.parts["relations"], "|", module.parts["shared"])
+   print(type(module.class_model).__name__, type(module.relation_model).__name__)
+
+.. testoutput::
+
+   union of boxes | box of translations | element domain
+   BoxUnionClasses TranslationBoxRelations
+
+The element constraints are linear in the degrees (Łukasiewicz), so over a table of
+memberships they are a linear program
+(:class:`~mowl.representation.library.grounded_program.GroundedProgram`) that a solver fits
+on small problems; with deadness derived by the bottom rules (the Horn reading) its solution
+is the least model. The boxes themselves are not convex in their parameters; the solved table
+is loaded into the geometry by the exact-limit construction
+(:func:`~mowl.representation.library.grounded_program.load_into`).
+
+.. testcode::
+
+   import numpy as np
+   from mowl.representation.library.grounded_program import GroundedProgram, crisp_tables
+   from mowl.representation.library.solved_grounding import AxiomTable, Domain
+   from mowl.representation.library.solved_solver import ScipySolver
+
+   # A ⊑ B, B ⊑ ∃r.C over the classes A, B, C (elements 0, 1, 2)
+   table = AxiomTable(Domain(3, 0, 1), {"gci0": np.array([[0, 1]]),
+                                        "gci2": np.array([[1, 0, 2]])})
+   program = GroundedProgram(table)
+   result = ScipySolver().solve(program, {"eps": 1.0, "eps_r": 1.0, "eps_dead": 1.0})
+   labels, edges, dead = crisp_tables(program, result.values)
+   print(labels.astype(int).tolist(), edges.tolist())
+
+.. testoutput::
+
+   [[1, 1, 0], [0, 1, 0], [0, 0, 1]] [[0, 2, 0], [1, 2, 0]]
+
+The general model builds and trains the same combination:
+``ComposedEL(dataset, method="grounded", classes=..., relations=..., measure=...,
+objective=...)``. The grounded constraints are its joint objective
+(:class:`~mowl.representation.library.grounded_objective.GroundedJointObjective`: one step
+reads every axiom form at one draw of elements, the same step as GroundedEL's), trained in the
+shared loop by :class:`~mowl.training.joint.JointObjectiveSteps` with the temperature
+annealed; the parts swap by the names of the general model (another union of boxes per class,
+the relation model ``"translation"``, the log-sum-exp measure, another objective) and parts of
+other families are refused.
+
+The model class only wires the parts; what it computes besides the objective is done by
+general parts that other geometries of elements and unions of boxes can use:
+
+* the exact-limit initialisation (``init="elements"``) is
+  :class:`~mowl.representation.library.finite_model_placement.FiniteModelPlacement`, which
+  realises labels and edges of a finite interpretation as separated points and boxes; the
+  labels and the syntactic edges are read by
+  :func:`~mowl.representation.library.finite_model_placement.interpretation_labels`,
+  :func:`~mowl.representation.library.finite_model_placement.close_labels` and
+  :func:`~mowl.representation.library.finite_model_placement.syntactic_edges`;
+* idle-component re-seeding is
+  :class:`~mowl.representation.library.union_reseeding.OwnPointReseeding` (with the exact
+  counts of :func:`~mowl.representation.library.union_reseeding.slot_point_counts`);
+* the inductive scores and loss of ``compute_data_loss`` are
+  :class:`~mowl.representation.library.inductive_membership.SoftClassScores` and
+  :class:`~mowl.representation.library.inductive_membership.MembershipCrossEntropy`;
+* ``evaluate_model`` is the evaluation regime
+  :class:`~mowl.representation.library.grounded_evaluation.ExactDomainCheck` over the crisp
+  report (``exact_regime=`` replaces it);
+* ``train`` is the regime :class:`~mowl.training.sampled_objective.SampledObjectiveTraining`
+  of any model whose step is one sampled objective, in the shared loop.
+* the query answering below is general: :mod:`mowl.evaluation.query_search` reads a batch
+  of queries into a tree and evaluates it with
+  :class:`~mowl.evaluation.query_search.RegionCompiler` (``compile_query``),
+  :class:`~mowl.evaluation.query_search.MaxMinBeam` (``score_query_beam``) and
+  :class:`~mowl.evaluation.query_search.WitnessChain` (``score_query_witness``), for any
+  region family; GroundedEL's family is
+  :class:`~mowl.representation.library.element_box_family.ElementBoxFamily` (points, and
+  unions of boxes computed with
+  :class:`~mowl.representation.library.box_union_algebra.BoundedBoxUnions`; its option
+  ``fast=True``, the default, scores role hops without gradient on the CPU with in-place
+  buffers and prunes the witnesses of a chain by distance bounds: the same numbers, faster).
+
+.. testcode::
+
+   import torch as th
+   from mowl.representation.library import grounded_parts as gp
+   from mowl.representation.library.finite_model_placement import FiniteModelPlacement
+
+   measure = gp.UnionDepth()
+   domain = gp.ElementDomain(3, 3, 2)
+   classes = gp.BoxUnionClasses(3, 3, 2, measure, domain)
+   roles = gp.TranslationBoxRelations(1, 3, 2, measure, domain)
+   labels = th.eye(3, dtype=th.bool)
+   labels[0, 1] = True                       # the element of A is also in B
+   FiniteModelPlacement(delta=0.1).place(domain, classes, roles, labels, edges=[(0, 2, 0)])
+   points = domain.positions()
+   inside = th.stack([classes.depth(points, th.full((3,), c), crisp=True) > 0
+                      for c in range(3)], 1)
+   print(inside.int().tolist())
+
+.. testoutput::
+
+   [[1, 1, 0], [0, 1, 0], [0, 0, 1]]
+
+.. testcode::
+
+   from mowl.evaluation.query_search import read_batch
+
+   # two-hop queries from the anchors 0 and 3: a chain of two hops per query
+   batch = read_batch(("e", ("r", "r")), [(0, (1, 2)), (3, (1, 1))])
+   print(batch.entities, batch.hops)
+
+.. testoutput::
+
+   (0, 3) ((1, 1), (2, 1))
+
 Logical query answering
 -----------------------
 

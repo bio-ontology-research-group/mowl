@@ -10,6 +10,7 @@ Like the method catalogue, these are plain data and do not need the JVM.
 from dataclasses import dataclass, field
 from enum import Enum
 import importlib
+from typing import Optional
 
 from mowl.catalog.card import Reference
 from mowl.logic.tasks import COMPLETION_TASKS, TASKS, Target
@@ -41,6 +42,9 @@ class Task(str, Enum):
     #: Find an embedding that is an exact model of the ontology (expressivity benchmarks,
     #: such as the Helly family :math:`T_k`).
     EXACT_MODEL = "exact_model"
+    #: Rank the answers of logical queries (paths, intersections, unions, negations) that
+    #: need an edge missing from the training graph.
+    QUERY_ANSWERING = "query_answering"
 
 
 #: For each :class:`Task`: the completion tasks, the inference tasks beyond those the
@@ -54,6 +58,7 @@ TASK_DEFAULTS = {
     # An exact model satisfies every axiom: each check is a subsumption test on the
     # geometry, with the axioms of the ontology (all entailed) as the test set.
     Task.EXACT_MODEL: ((), ("subsumption",), Target.ENTAILED),
+    Task.QUERY_ANSWERING: (("multi-hop-query-answering",), (), Target.UNDETERMINED),
 }
 
 
@@ -111,6 +116,20 @@ class Benchmark:
     encodes: tuple = ()
     extra_inference_tasks: tuple = None
     target: Target = None
+    #: Abilities a method needs beyond the inference tasks: ``"unseen names"`` (the test
+    #: data name classes, individuals or entities that training did not see).
+    requires: tuple = ()
+
+    @property
+    def assumption(self):
+        """The :class:`mowl.logic.WorldAssumption` of the benchmark's evaluation regime
+        (which candidates count as wrong), or ``None`` if the regime does not state one."""
+        if not self.evaluation_regime:
+            return None
+        from mowl.catalog import get_regime
+        from mowl.logic import WorldAssumption
+        value = get_regime(self.evaluation_regime).assumption
+        return WorldAssumption(value) if value else None
 
     def __post_init__(self):
         if not self.key or self.key != self.key.lower() or " " in self.key:
@@ -192,6 +211,11 @@ class PublishedResult:
     :param subset: Result subset (see :attr:`Benchmark.subsets`).
     :param settings: Hyperparameters stated by the source (``{"embed_dim": 200}``, ...).
     :param note: Anything a reader must know to interpret the comparison.
+    :param recipe: Name of the :class:`~mowl.benchmarks.recipes.Recipe` (of the same source,
+        benchmark and method) whose settings these numbers were obtained with. Needed when
+        a source reports several variants of one method on one benchmark: a run is then
+        compared with the numbers of its own variant. ``None``: not tied to a named recipe
+        (the comparison falls back on the ``settings``).
     """
 
     benchmark: str
@@ -202,6 +226,7 @@ class PublishedResult:
     subset: str = "all"
     settings: dict = field(default_factory=dict)
     note: str = ""
+    recipe: Optional[str] = None
 
     def __post_init__(self):
         if not isinstance(self.source, Reference):
