@@ -11,3 +11,4 @@ be trained with the ontology as a constraint.
    moose
    alc_circuit
    baobab
+   sampling

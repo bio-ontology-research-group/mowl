@@ -57,5 +57,7 @@ setuptools.setup(
         "convex": ["cvxpy"],
         # Model-counting neuro-symbolic methods (mowl.nesy)
         "nesy": ["pysdd"],
+        # Sampling estimators with a SAT solver as oracle (mowl.nesy.sampling.SatOracle)
+        "nesy-sampling": ["pysdd", "python-sat"],
     },
 )
