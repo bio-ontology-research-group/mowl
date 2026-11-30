@@ -108,15 +108,76 @@ class Circuit:
             }
 
 
-def compile_theory(theory: GroundTheory) -> Circuit:
+_MINIMIZE_STACK_BYTES = 512 * 1024 * 1024
+
+
+def _run_with_large_stack(function):
+    """Run ``function()`` on a new thread with a large stack and return its result."""
+    import threading
+    outcome = {}
+
+    def target():
+        try:
+            outcome["value"] = function()
+        except BaseException as exc:  # noqa: B902  (re-raised on the calling thread)
+            outcome["error"] = exc
+
+    previous = threading.stack_size(_MINIMIZE_STACK_BYTES)
+    try:
+        thread = threading.Thread(target=target, name="sdd-minimize")
+        thread.start()
+    finally:
+        threading.stack_size(previous)
+    thread.join()
+    if "error" in outcome:
+        raise outcome["error"]
+    return outcome["value"]
+
+
+VTREE_TYPES = ("balanced", "right", "left", "vertical", "random")
+MINIMIZE_MODES = ("none", "final", "auto", "adaptive")
+
+#: ``minimize="adaptive"`` switches dynamic minimisation on once the live SDD holds more
+#: than this many elements per atom (and at least ``ADAPTIVE_MIN_SIZE`` elements).
+ADAPTIVE_ELEMENTS_PER_ATOM = 500
+ADAPTIVE_MIN_SIZE = 20000
+
+#: Default of ``compile_theory(minimize=...)``; chosen by the measurements reported in
+#: ``docs/source/nesy/circuits.rst`` (script ``experiments/nesy/benchmark_wmc.py``):
+#: minimisation makes circuits that are small anyway slower to compile and to evaluate,
+#: and is the difference between feasible and not when the SDD blows up.
+DEFAULT_MINIMIZE = "adaptive"
+
+
+def compile_theory(theory: GroundTheory, *, vtree="balanced", minimize: str | None = None,
+                   minimize_time_limit: float | None = None) -> Circuit:
     """Compile a :class:`GroundTheory` into a :class:`Circuit`.
 
     Allocates one PySDD variable per ground atom (in the order
     recorded by the grounder), then folds the formula list into a
     single conjunction.
+
+    The size of an SDD depends on its vtree (the tree that fixes how the atoms are
+    split recursively). The options choose the initial vtree and whether PySDD searches
+    for a better one; they change the size and shape of the circuit, never the function
+    it represents, and are independent of the evaluation engine and of the algebra.
+
+    :param vtree: Initial vtree over the atoms in the order of ``theory.atoms``:
+        ``"balanced"`` (default), ``"right"`` (right-linear: the SDD is an OBDD),
+        ``"left"``, ``"vertical"``, ``"random"``, or a ``pysdd.sdd.Vtree``.
+    :param minimize: ``"none"``: keep the initial vtree (what the compiler did before
+        the option existed). ``"final"``: compile, then let PySDD search for a smaller SDD
+        once. ``"auto"``: PySDD's dynamic minimisation and garbage collection while the
+        clauses are conjoined, which also limits the size of intermediate results.
+        ``"adaptive"`` (the default, :data:`DEFAULT_MINIMIZE`): as ``"none"`` until the
+        SDD holds more than :data:`ADAPTIVE_ELEMENTS_PER_ATOM` elements per atom (and
+        :data:`ADAPTIVE_MIN_SIZE` in all), then as ``"auto"``. ``True`` and ``False``
+        mean ``"final"`` and ``"none"``.
+    :param minimize_time_limit: Limit in seconds (CPU time) on one vtree search; PySDD's
+        default is 180.
     """
     try:
-        from pysdd.sdd import SddManager  # local import keeps top-level lightweight
+        from pysdd.sdd import SddManager, Vtree  # local import keeps top-level lightweight
     except ImportError as exc:  # pragma: no cover
         raise ImportError(
             "Compiling circuits needs PySDD, an optional dependency of mOWL: "
@@ -127,32 +188,90 @@ def compile_theory(theory: GroundTheory) -> Circuit:
     if n == 0:
         raise ValueError("cannot compile an empty theory")
 
-    manager = SddManager(var_count=n, auto_gc_and_minimize=False)
+    if minimize is None:
+        minimize = DEFAULT_MINIMIZE
+    elif minimize is True:
+        minimize = "final"
+    elif minimize is False:
+        minimize = "none"
+    if minimize not in MINIMIZE_MODES:
+        raise ValueError(f"minimize must be one of {MINIMIZE_MODES}, got {minimize!r}")
+    if isinstance(vtree, str):
+        if vtree not in VTREE_TYPES:
+            raise ValueError(f"vtree must be one of {VTREE_TYPES}, got {vtree!r}")
+        vtree = Vtree(var_count=n, vtree_type=vtree)
+
+    manager = SddManager.from_vtree(vtree)
+    if minimize_time_limit is not None:
+        manager.set_vtree_search_time_limit(minimize_time_limit)
+    if minimize == "auto":
+        manager.auto_gc_and_minimize_on()
+    else:
+        manager.auto_gc_and_minimize_off()
 
     # 1-based DIMACS literals: atom i ↔ manager.literal(i + 1)
     atom_to_lit = {name: idx + 1 for idx, name in enumerate(theory.atoms)}
 
+    # Every node returned by ``to_sdd`` and every running result holds a reference, and
+    # loses it once it has been combined. Without dynamic minimisation that is
+    # bookkeeping only; with it, an unreferenced node can be collected by the next
+    # operation.
+    def fold(node, parts, combine):
+        node.ref()
+        for sub in parts:
+            other = to_sdd(sub)
+            result = combine(node, other)
+            result.ref()
+            node.deref()
+            other.deref()
+            node = result
+        return node
+
     def to_sdd(f: Formula):
         if isinstance(f, Atom):
-            return manager.literal(atom_to_lit[f.name])
+            node = manager.literal(atom_to_lit[f.name])
+            node.ref()
+            return node
         if isinstance(f, Not):
-            return -to_sdd(f.arg)
+            inner = to_sdd(f.arg)
+            node = -inner
+            node.ref()
+            inner.deref()
+            return node
         if isinstance(f, And):
-            node = manager.true()
-            for sub in f.args:
-                node = node & to_sdd(sub)
-            return node
+            return fold(manager.true(), f.args, lambda a, b: a & b)
         if isinstance(f, Or):
-            node = manager.false()
-            for sub in f.args:
-                node = node | to_sdd(sub)
-            return node
+            return fold(manager.false(), f.args, lambda a, b: a | b)
         raise TypeError(f"unknown formula type: {type(f).__name__}")
 
-    root = manager.true()
-    for clause in theory.clauses:
-        root = root & to_sdd(clause)
-    root.ref()
+    def build():
+        if minimize != "adaptive":
+            root = fold(manager.true(), theory.clauses, lambda a, b: a & b)
+        else:
+            limit = max(ADAPTIVE_MIN_SIZE, ADAPTIVE_ELEMENTS_PER_ATOM * n)
+            root = manager.true()
+            root.ref()
+            dynamic = False
+            for clause in theory.clauses:
+                extended = fold(root, [clause], lambda a, b: a & b)
+                root.deref()            # the reference this loop held on the old root
+                root = extended
+                if not dynamic and manager.live_size() > limit:
+                    manager.auto_gc_and_minimize_on()
+                    dynamic = True
+        if minimize == "final":
+            # The limited search: ``SddManager.minimize`` ignores the time limits.
+            manager.minimize_limited()
+        elif minimize in ("auto", "adaptive"):
+            # The layered engine reads the SDD later; the vtree must not move any more.
+            manager.auto_gc_and_minimize_off()
+        return root
+
+    # PySDD's vtree search recurses deeply. A running JVM (mOWL always has one once an
+    # ontology is loaded) leaves the main thread about 1 MB of stack, which the search
+    # overflows from a few hundred atoms on (a segmentation fault, not an exception), so
+    # minimisation runs on a thread with a stack of its own.
+    root = build() if minimize == "none" else _run_with_large_stack(build)
 
     return Circuit(
         manager=manager,
