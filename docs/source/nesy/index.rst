@@ -11,6 +11,7 @@ the algebra it is evaluated in are separate choices.
    :maxdepth: 1
 
    moose
+   proofs
    alc_circuit
    baobab
    circuits

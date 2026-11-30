@@ -117,7 +117,10 @@ Scope and limits
 * **Scaling:** one atom per concept name and individual and one per role name and ordered
   pair of individuals. The SDD can grow exponentially; use small per-example domains.
   :doc:`circuits` describes the compile-time minimisation that delays this and the
-  evaluation engines.
+  evaluation engines. Alternatively, compile only what a query depends on with
+  :class:`~mowl.nesy.moose.MooseProofs` (:doc:`proofs`: proof-based compilation, top-k
+  proofs, lower and upper bounds; note that it computes the probability that a query is
+  derived, not the probability that the whole theory holds).
   :mod:`mowl.nesy.moose.modular` has the partitioning of a theory into modules that the
   source uses for its modular WMC.
 * **Optional dependency:** PySDD (``pip install pysdd``, extra ``nesy``). Everything except
