@@ -169,6 +169,43 @@ theory (DL-clauses with one head atom) can be given to them as a
 ALC grounding, have no monotone provenance and need the whole theory or the tableau's
 choice formula.
 
+Many queries at once
+--------------------
+
+:meth:`~mowl.nesy.moose.MooseProofs.compile_many` compiles a list of atom queries together:
+the ontology is grounded once and the proofs of all queries are computed in one pass, every
+atom after the atoms it depends on. The result is a
+:class:`~mowl.nesy.circuits.provenance.QueryBatch`, a function from probability vectors to
+one probability per query.
+
+A query whose minimal proofs share no atom needs no circuit. Its proofs are independent
+events, so its probability is :math:`1 - \prod_{\text{proofs}} (1 - \prod_{\text{atoms}} p)`
+exactly. This covers every query all of whose proofs are single atoms, in particular "x is
+an instance of C" in a class hierarchy when there is a probabilistic assertion for every
+class: the proofs are the assertions of the subclasses of C. All such queries are evaluated
+together by sparse matrix products in log space, for a whole batch of individuals; the other
+queries get a circuit each.
+
+.. testcode::
+
+   axioms = [NF1("Kitten", "Cat"), NF1("Cat", "Animal"), NF1("Dog", "Animal")]
+   classes = ["Kitten", "Cat", "Dog", "Animal"]
+   moose = MooseProofs(axioms, inputs=[(c, "x") for c in classes])
+   batch = moose.compile_many([moose.atom(c, "x") for c in classes])
+   print(batch.size()["closed_form"], batch.size()["compiled"])
+   # one row per individual: the same circuit-free function serves all of them
+   probs = torch.tensor([[0.5, 0.5, 0.0, 0.0],
+                         [0.0, 0.0, 0.2, 0.1]], dtype=torch.float64)
+   print([[round(v, 2) for v in row] for row in batch(probs).tolist()])
+
+.. testoutput::
+
+   4 0
+   [[0.5, 0.75, 0.0, 0.75], [0.0, 0.0, 0.2, 0.28]]
+
+``batch.log_prob`` and ``batch.log_complement`` give the logarithms of the probability and
+of its complement without leaving log space.
+
 Top-k proofs
 ------------
 

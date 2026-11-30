@@ -11,6 +11,7 @@ from .semiring import (Semiring, ProbabilitySemiring, LogProbabilitySemiring,
 from .engines import (LayeredCircuit, LayeredEngine, RecursiveEngine, list_engines,
                       make_engine, register_engine)
 from .wmc_layer import WmcLayer
+from .decompose import ComponentWmc, MergedDisjunctions, split_components
 
 __all__ = ["And", "Atom", "Formula", "Not", "Or", "atoms_in", "conj", "disj", "implies",
            "Circuit", "GroundTheory", "compile_theory", "WmcLayer",
@@ -19,4 +20,5 @@ __all__ = ["And", "Atom", "Formula", "Not", "Or", "atoms_in", "conj", "disj", "i
            "ProductFuzzyAlgebra", "LukasiewiczAlgebra", "evaluate_formula",
            "get_semiring", "list_semirings", "register_semiring",
            "LayeredCircuit", "LayeredEngine", "RecursiveEngine", "list_engines",
-           "make_engine", "register_engine"]
+           "make_engine", "register_engine",
+           "ComponentWmc", "MergedDisjunctions", "split_components"]

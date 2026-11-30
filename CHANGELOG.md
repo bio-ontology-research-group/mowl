@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 ### Added
+- `mowl.nesy.circuits.decompose`: two exact reductions before compilation. `ComponentWmc` compiles the independent components of a theory separately and multiplies their counts; `MergedDisjunctions` merges atoms that a theory only mentions inside the same disjunctions (for example all members of a group in "some member is an X") into one variable.
+- `mowl.nesy.circuits.provenance`: `compile_many` / `MooseProofs.compile_many` compile many atom queries together into a `QueryBatch`; queries whose proofs share no atom (class membership in a hierarchy) are evaluated in closed form by sparse matrix products, without a circuit.
 - `mowl.nesy`: neuro-symbolic learning by weighted model counting. An ontology is compiled to a circuit (SDD) and the probability that it holds, or that a query axiom holds, is a differentiable function of the probabilities a neural network gives to class and role assertions. PySDD is an optional dependency (`pip install mowl-borg[nesy]`).
 - `mowl.nesy.circuits`: the shared back end (formulas, SDD compilation, differentiable WMC layer with semantic loss and evidence).
 - `mowl.nesy.circuits`: compilation, evaluation engine and algebra are separate, swappable parts of the back end.
@@ -125,6 +127,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Changed `RemoteDataset` to cache datasets under `$XDG_CACHE_HOME/mowl/datasets` (falling back to `~/.cache/mowl/datasets`) instead of the current working directory. Datasets are now shared between working directories rather than re-downloaded per directory, and running the tests or an example no longer scatters dataset directories through the checkout. Existing downloads in a working directory are not picked up and will be fetched once into the cache [#150][i150].
 - Changed the test suite to resolve dataset files through the cache instead of assuming pytest runs from the repository root.
 ### Fixed
+- `mowl.nesy.circuits.provenance`: the exact proof route computed the proofs of an atom again after every rule and compared all of them pairwise each time, cubic in the number of proofs (74 s for a class with 400 subclasses). Atoms are now computed once, in dependency order, with the fixpoint iteration only inside cycles, and absorption uses an index (0.14 s for the same query). Results are unchanged.
 - ALC models (FALCON, al-cone) failed to train on a GPU: the training batches stayed on the CPU.
 - Ranking with a scorer that needs much memory per candidate (octagons on GO) ran out of GPU memory; `rank_queries` now halves the number of queries per pass and retries.
 - The regime card `elkem-subsumption-ranking` stated the target "inductive prediction"; its test axioms are entailed (deductive inference).

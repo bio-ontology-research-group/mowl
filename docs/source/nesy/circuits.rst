@@ -419,3 +419,52 @@ The largest difference of ``log WMC`` between the options over all problems was
 What this does not change: compilation is still exponential in the worst case. The
 engine removes the evaluation cost as the bottleneck, and minimisation moves the point
 where compilation fails; neither removes it.
+
+Making a theory smaller before it is compiled
+---------------------------------------------
+
+Two reductions in :mod:`mowl.nesy.circuits.decompose` leave the weighted model count
+unchanged and can shrink the problem by orders of magnitude.
+
+**Independent components.** Formulas that share no atom are independent, so the count of
+their conjunction is the product of their counts.
+:class:`~mowl.nesy.circuits.decompose.ComponentWmc` splits a theory into such components
+and compiles each on its own; the cost is that of the hardest component.
+
+**Merged disjunctions.** When a theory mentions its atoms only through disjunctions
+:math:`D_X = \bigvee S_X` (for example "some individual of the group is an X", "some
+subclass of X is asserted"), atoms that lie in the same sets cannot be told apart and are
+replaced by one variable, their disjunction, with
+:math:`1 - P = \prod (1 - p_{\text{atom}})`.
+:class:`~mowl.nesy.circuits.decompose.MergedDisjunctions` computes the variables and
+rewrites the disjunctions over them. Constraints about a group of individuals of the form
+"some member has property X" lose their dependence on the number of members this way.
+
+.. testcode::
+
+   import torch
+   from mowl.nesy.circuits import ComponentWmc, MergedDisjunctions, Not, Or
+
+   # "some of the three individuals is a Cat" must imply "some is an Animal";
+   # nobody may be a Unicorn.
+   people = ["a", "b", "c"]
+   atoms = [f"{c}({x})" for x in people for c in ("Cat", "Animal", "Unicorn")]
+   some = MergedDisjunctions({c: [f"{c}({x})" for x in people]
+                              for c in ("Cat", "Animal", "Unicorn")}, atoms)
+   print(len(atoms), "atoms,", len(some.variables), "variables")
+
+   class Theory:
+       atoms = some.variables
+       clauses = [Or((Not(some.formula("Cat")), some.formula("Animal"))),
+                  Not(some.formula("Unicorn"))]
+
+   count = ComponentWmc(Theory)
+   print(count.size()["components"], "components")
+   probs = torch.full((len(atoms),), 0.5, dtype=torch.float64)
+   print(round(count(some.probabilities(probs)).item(), 6))
+
+.. testoutput::
+
+   9 atoms, 3 variables
+   2 components
+   0.111328

@@ -64,11 +64,22 @@ Rule = tuple  # (head: str, body: tuple[str, ...])
 
 def minimise(proofs: Iterable[Proof]) -> list[Proof]:
     """Absorption: drop every proof that is a proper superset of another one. The result is
-    the antichain of minimal proofs, the canonical form of a monotone DNF."""
+    the antichain of minimal proofs, the canonical form of a monotone DNF, shortest proofs
+    first."""
+    ordered = sorted(set(proofs), key=len)
+    if ordered and not ordered[0]:
+        return ordered[:1]                          # the empty proof absorbs all others
+    if not ordered or len(ordered[-1]) == 1:
+        return ordered                              # single atoms absorb nothing
     kept: list[Proof] = []
-    for p in sorted(set(proofs), key=len):
-        if not any(q <= p for q in kept):
-            kept.append(p)
+    # a subset q of p has all its atoms in p: index every kept proof under one of its atoms
+    # and test only the kept proofs indexed under an atom of p
+    by_atom: dict[str, list[Proof]] = defaultdict(list)
+    for p in ordered:
+        if len(p) > 1 and any(q <= p for a in p for q in by_atom.get(a, ())):
+            continue
+        kept.append(p)
+        by_atom[next(iter(p))].append(p)
     return kept
 
 
@@ -170,12 +181,120 @@ def proof_sets(rules: Iterable[Rule], inputs: Collection[str], goals: Collection
     dnf: dict[str, list[Proof]] = {a: [Proof((a,))] for a in inputs}
     dnf.update({a: [empty] for a in certain})
 
+    if isinstance(reducer, Exact):
+        # The set of minimal proofs does not depend on the order of evaluation, so every
+        # atom is computed once, after the atoms it depends on; only the rules inside a
+        # cycle of derivations need the fixpoint iteration below.
+        # A rule with its head in its body adds no minimal proof.
+        rules = [rule for rule in rules if rule[0] not in rule[1]]
+        by_head: dict[str, list[int]] = defaultdict(list)
+        for i, (head, _) in enumerate(rules):
+            by_head[head].append(i)
+
+        def update(head) -> bool:
+            """Proofs of ``head`` from the current proofs of its rule bodies."""
+            old = dnf.get(head)
+            if old == [empty]:
+                return False
+            found = set(old or ())
+            before = len(found)
+            for i in by_head[head]:
+                found.update(_product(rules[i][1], dnf))
+            if len(found) == before:
+                return False
+            new = reducer(found, weights)
+            if old is not None and set(new) == set(old):
+                return False
+            dnf[head] = new
+            return True
+
+        for component in _components(rules, by_head):
+            if len(component) == 1:
+                update(component[0])
+                continue
+            changed = True                          # a cycle: rounds until nothing changes
+            while changed:
+                changed = False
+                for head in component:
+                    changed = update(head) or changed
+        return {g: list(dnf.get(g, [])) for g in goals}
+    _iterate(range(len(rules)), rules, dnf, reducer, weights)
+    return {g: list(dnf.get(g, [])) for g in goals}
+
+
+def _product(body, dnf) -> list[Proof]:
+    """The proofs of a rule body: one proof of every body atom, united ([] if some body atom
+    has no proof)."""
+    if any(b not in dnf for b in body):
+        return []
+    if len(body) == 1:
+        return dnf[body[0]]
+    product = [Proof()]
+    for b in body:
+        product = minimise(p | q for p in product for q in dnf[b])
+    return product
+
+
+def _components(rules, by_head) -> list[list[str]]:
+    """Strongly connected components of the atoms that are heads of rules, under "the head
+    depends on the body atoms", each component after the components it depends on (Tarjan,
+    without recursion)."""
+    index: dict[str, int] = {}
+    low: dict[str, int] = {}
+    on_stack: set = set()
+    stack: list[str] = []
+    out: list[list[str]] = []
+    for root in by_head:
+        if root in index:
+            continue
+        work = [(root, iter([b for i in by_head[root] for b in rules[i][1]]))]
+        index[root] = low[root] = len(index)
+        stack.append(root)
+        on_stack.add(root)
+        while work:
+            node, successors = work[-1]
+            advanced = False
+            for b in successors:
+                if b not in by_head:
+                    continue                        # an input or underivable atom
+                if b not in index:
+                    index[b] = low[b] = len(index)
+                    stack.append(b)
+                    on_stack.add(b)
+                    work.append((b, iter([c for i in by_head[b] for c in rules[i][1]])))
+                    advanced = True
+                    break
+                if b in on_stack:
+                    low[node] = min(low[node], index[b])
+            if advanced:
+                continue
+            work.pop()
+            if work:
+                parent = work[-1][0]
+                low[parent] = min(low[parent], low[node])
+            if low[node] == index[node]:
+                component = []
+                while True:
+                    a = stack.pop()
+                    on_stack.discard(a)
+                    component.append(a)
+                    if a == node:
+                        break
+                out.append(component)
+    return out
+
+
+def _iterate(selected, rules, dnf, reducer, weights) -> None:
+    """Fixpoint iteration over the rules ``selected`` (indices into ``rules``); the proofs
+    of the atoms that no selected rule derives are taken as final."""
+    empty = Proof()
+    selected = list(selected)
     by_body: dict[str, list[int]] = defaultdict(list)
-    for i, (_, body) in enumerate(rules):
-        for b in set(body):
+    for i in selected:
+        for b in set(rules[i][1]):
             by_body[b].append(i)
-    queue = deque(range(len(rules)))
-    queued = [True] * len(rules)
+    queue = deque(selected)
+    queued = dict.fromkeys(selected, True)
     while queue:
         i = queue.popleft()
         queued[i] = False
@@ -195,7 +314,6 @@ def proof_sets(rules: Iterable[Rule], inputs: Collection[str], goals: Collection
                 if not queued[j]:
                     queued[j] = True
                     queue.append(j)
-    return {g: list(dnf.get(g, [])) for g in goals}
 
 
 # ---------------------------------------------------------------------------
@@ -594,6 +712,147 @@ def compile_query(source, query, route=None, weights=None, engine=sdd_engine) ->
     included) against ``source`` along ``route`` (default :class:`Proofs`)."""
     route = Proofs() if route is None else route
     return CompiledQuery(route.formulas(source, query, weights), engine=engine)
+
+
+def _log1mexp(x: torch.Tensor) -> torch.Tensor:
+    """``log(1 - exp(x))`` for ``x <= 0``, stable at both ends."""
+    return torch.where(x > -0.6931471805599453, torch.log(-torch.expm1(x)),
+                       torch.log1p(-torch.exp(x)))
+
+
+class QueryBatch:
+    """Many atom queries of one source, compiled and evaluated together.
+
+    A query whose minimal proofs share no atom needs no circuit: its proofs are independent
+    events, so ``P(query) = 1 - ∏_proofs (1 - ∏_atoms p)`` exactly. This is the case for
+    every query all of whose proofs are single atoms, for example "x is an instance of C"
+    in a class hierarchy with probabilistic assertions for all classes (the proofs are the
+    assertions of the subclasses of C). All such queries are evaluated in one pair of sparse
+    matrix products, in log space, for a whole batch of probability vectors. The remaining
+    queries are compiled one by one with ``engine``.
+
+    :param atom_order: Names of the columns of the probability vectors.
+    :param goals: The query atoms; the columns of the result.
+    :param proofs: For every goal its minimal proofs (the output of :func:`proof_sets`).
+    :param engine: Evaluation engine for the queries that need a circuit.
+    :ivar closed_form: Indices of the goals evaluated in closed form.
+    :ivar compiled: Indices of the goals with a circuit.
+    """
+
+    def __init__(self, atom_order: Sequence[str], goals: Sequence[str],
+                 proofs: Mapping[str, Sequence[Proof]], engine=sdd_engine):
+        self.atoms = list(atom_order)
+        self.goals = list(goals)
+        column = {a: i for i, a in enumerate(self.atoms)}
+        terms: dict[Proof, int] = {}
+        term_atom: tuple[list, list] = ([], [])
+        goal_term: tuple[list, list] = ([], [])
+        self.always: list[int] = []
+        self.never: list[int] = []
+        self.closed_form: list[int] = []
+        self.compiled: list[int] = []
+        self._evaluators: list[_Evaluator] = []
+        for g, goal in enumerate(self.goals):
+            found = proofs[goal]
+            if not found:
+                self.never.append(g)
+            elif any(len(p) == 0 for p in found):
+                self.always.append(g)
+            elif sum(len(p) for p in found) == len(frozenset().union(*found)):
+                row = len(self.closed_form)
+                self.closed_form.append(g)
+                for p in found:
+                    t = terms.get(p)
+                    if t is None:
+                        t = terms[p] = len(terms)
+                        term_atom[0].extend([t] * len(p))
+                        term_atom[1].extend(column[a] for a in p)
+                    goal_term[0].append(row)
+                    goal_term[1].append(t)
+            else:
+                self.compiled.append(g)
+                self._evaluators.append(_Evaluator(dnf_formula(found), self.atoms, engine))
+        self._unit = all(len(p) == 1 for p in terms)
+        self._shapes = (len(self.closed_form), len(terms), len(self.atoms))
+        self._term_atom = torch.tensor(term_atom, dtype=torch.long).reshape(2, -1)
+        self._goal_term = torch.tensor(goal_term, dtype=torch.long).reshape(2, -1)
+        self._matrices: dict = {}
+
+    def _on(self, device, dtype):
+        key = (str(device), dtype)
+        if key not in self._matrices:
+            n_goals, n_terms, n_atoms = self._shapes
+
+            def sparse(index, shape):
+                values = torch.ones(index.shape[1], dtype=dtype, device=device)
+                return torch.sparse_coo_tensor(index.to(device), values, shape).coalesce()
+
+            term_atom, goal_term = self._term_atom, self._goal_term
+            if self._unit:                          # one matrix: goals x atoms
+                atom_of_term = torch.empty(n_terms, dtype=torch.long)
+                atom_of_term[term_atom[0]] = term_atom[1]
+                index = torch.stack([goal_term[0], atom_of_term[goal_term[1]]])
+                self._matrices[key] = (None, sparse(index, (n_goals, n_atoms)))
+            else:
+                self._matrices[key] = (sparse(term_atom, (n_terms, n_atoms)),
+                                       sparse(goal_term, (n_goals, n_terms)))
+        return self._matrices[key]
+
+    def log_complement(self, probs: torch.Tensor) -> torch.Tensor:
+        """``log P(goal is not derived)``, shape ``(..., n_goals)``. Probabilities are
+        clamped to ``[tiny, 1 - eps]`` of the dtype before taking logarithms."""
+        lead = probs.shape[:-1]
+        flat = probs.reshape(-1, probs.shape[-1])
+        info = torch.finfo(flat.dtype)
+        out = flat.new_zeros((flat.shape[0], len(self.goals)))
+        if self.always:
+            out[:, self.always] = -float("inf")
+        if self.closed_form:
+            p = flat.clamp(info.tiny, 1 - info.eps).transpose(0, 1)      # atoms x batch
+            term_atom, last = self._on(flat.device, flat.dtype)
+            if term_atom is None:
+                values = torch.sparse.mm(last, torch.log1p(-p))
+            else:
+                values = torch.sparse.mm(last, _log1mexp(torch.sparse.mm(term_atom,
+                                                                         torch.log(p))))
+            index = torch.tensor(self.closed_form, device=flat.device)
+            out = out.index_copy(1, index, values.transpose(0, 1))
+        if self.compiled:
+            values = torch.stack([torch.log1p(-e(flat).clamp(max=1 - info.eps))
+                                  for e in self._evaluators], dim=1)
+            index = torch.tensor(self.compiled, device=flat.device)
+            out = out.index_copy(1, index, values)
+        return out.reshape(*lead, len(self.goals))
+
+    def __call__(self, probs: torch.Tensor) -> torch.Tensor:
+        """``P(goal is derived)``, shape ``(..., n_goals)``."""
+        return -torch.expm1(self.log_complement(probs))
+
+    def log_prob(self, probs: torch.Tensor) -> torch.Tensor:
+        """``log P(goal is derived)``, shape ``(..., n_goals)``."""
+        return _log1mexp(self.log_complement(probs))
+
+    def size(self) -> dict:
+        """Sizes: goals by kind, distinct proofs and matrix entries of the closed-form
+        part, total circuit size of the compiled part."""
+        return {"closed_form": len(self.closed_form), "compiled": len(self.compiled),
+                "always": len(self.always), "never": len(self.never),
+                "proofs": self._shapes[1], "entries": int(self._goal_term.shape[1]),
+                "circuit_size": sum(e.size() for e in self._evaluators)}
+
+
+def compile_many(source, goals: Sequence[str], route=None, engine=sdd_engine) -> QueryBatch:
+    """Compile the atom queries ``goals`` against ``source`` together: one grounding and one
+    provenance computation for all of them (exact proofs; ``route`` may be a
+    :class:`Proofs` with a proof limit)."""
+    route = Proofs() if route is None else route
+    if not isinstance(route, Proofs):
+        raise ValueError("compile_many supports the exact route (Proofs) only")
+    goals = list(goals)
+    rules = list(source.ground_rules(goals))
+    found = proof_sets(rules, source.input_atoms, goals, certain=source.certain_atoms,
+                       reducer=Exact(route.max_proofs))
+    return QueryBatch(source.input_atoms, goals, found, engine)
 
 
 @dataclass

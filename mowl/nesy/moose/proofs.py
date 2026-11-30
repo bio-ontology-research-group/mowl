@@ -32,7 +32,8 @@ from typing import Collection, Iterable, Sequence
 
 from mowl.nesy.circuits.formula import And, Atom, Formula, Not, Or
 from mowl.nesy.circuits.provenance import (FALSE, FALSUM, TRUE, CompiledQuery, Proofs,
-                                           as_formula, compile_query, sdd_engine)
+                                           as_formula, compile_query, sdd_engine,
+                                           compile_many)
 
 from .axioms import BOTTOM, NF1, TOP, Axiom
 from .completion import Completion
@@ -410,3 +411,11 @@ class MooseProofs:
         """
         return compile_query(self, as_formula(query), Proofs() if route is None else route,
                              weights, engine)
+
+    def compile_many(self, goals: Sequence[str], route=None, engine=sdd_engine):
+        """Compile many atom queries together (one grounding, one provenance computation):
+        a :class:`~mowl.nesy.circuits.provenance.QueryBatch`, a function from probability
+        vectors over :attr:`input_atoms` to one probability per goal. Queries whose proofs
+        share no atom, such as class membership in a hierarchy, are evaluated in closed
+        form without a circuit."""
+        return compile_many(self, goals, route, engine)
