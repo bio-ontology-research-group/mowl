@@ -116,6 +116,8 @@ Scope and limits
   checking agree with ELK (``tests/nesy/test_moose.py``).
 * **Scaling:** one atom per concept name and individual and one per role name and ordered
   pair of individuals. The SDD can grow exponentially; use small per-example domains.
+  :doc:`circuits` describes the compile-time minimisation that delays this and the
+  evaluation engines.
   :mod:`mowl.nesy.moose.modular` has the partitioning of a theory into modules that the
   source uses for its modular WMC.
 * **Optional dependency:** PySDD (``pip install pysdd``, extra ``nesy``). Everything except
