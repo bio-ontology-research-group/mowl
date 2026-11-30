@@ -251,3 +251,25 @@ Differences from the papers, and limits
 * ``experiments/nesy_sampling/large_problem.py`` measures the estimators on a ground theory
   that the SDD compiler does not finish: samples, oracle calls, wall time and the standard
   error of the gradient.
+
+What to expect at scale
+-----------------------
+
+Measured with that script on a random EL theory of 700 atoms and 3820 clauses (40 classes,
+10 individuals), on one core. The SDD compiler was killed for memory (24 GB) after 405
+seconds.
+
+* **WeightME, 50 models from the SAT sampler:** 2 to 3 seconds and 10 000 to 14 000 SAT
+  calls per gradient. With a nearly trained network (probabilities 0.98 / 0.02 around a
+  model, WMC about 1e-4) the effective sample size was 40 of 50 and the standard error of a
+  gradient entry 0.3, for entries of typical size 0.9; with Rao-Blackwellised terms 0.01, at
+  twice the time.
+* **The same with an untrained network** (probabilities between 0.3 and 0.7, WMC about
+  1e-144): the importance weights degenerate. The effective sample size was 2 of 50, and
+  the reported standard error (0.2) understates the spread between repeated estimates
+  (0.7). The gradient still has the right order of magnitude, but check
+  ``estimate.info["ess"]`` before trusting an error bar.
+* **Score function, ISED, IndeCateR:** no satisfying world among 1000 samples in either of
+  these regimes, so no gradient. They work once the network is confident (0.999 / 0.001).
+* **Reasoner:** an ELK call on this ontology with a few hundred assertions took 2 to 7
+  milliseconds, a SAT call 0.05 milliseconds; both gave the same answers on the same samples.
