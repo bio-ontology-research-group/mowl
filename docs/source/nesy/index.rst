@@ -15,3 +15,4 @@ the algebra it is evaluated in are separate choices.
    alc_circuit
    baobab
    circuits
+   sampling

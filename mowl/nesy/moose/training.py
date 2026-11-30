@@ -14,6 +14,12 @@ the baselines (DeepProbLog, BEARS, NeSy-Diffusion, LTN) stay in the source repos
 
 Evidence is a dict from atom name to bool: the observed axioms of one example, for example
 ``{"Cat(img1)": True}``.
+
+The counting behind a loss is a separate choice: the ``layer`` of :class:`SemanticLoss` and
+:class:`RsAwareLoss` is the exact :class:`~mowl.nesy.circuits.wmc_layer.WmcLayer` of the
+compiled circuit (the default) or any object with the same call shape, in particular a
+sampling estimator (:class:`mowl.nesy.sampling.SamplingWmc`). :func:`wmc_layer` selects one
+by an option.
 """
 
 from __future__ import annotations
@@ -29,12 +35,40 @@ from mowl.nesy.circuits.wmc_layer import WmcLayer
 from .evidence import joint_wmc
 
 
+def wmc_layer(source, wmc: str = "exact", **options):
+    """The counting layer for a loss, chosen by an option.
+
+    :param source: A :class:`~mowl.nesy.moose.MooseCircuit` (``"exact"``, or sampling on
+        its ground theory), or an uncompiled ground theory, for example from
+        :func:`mowl.nesy.sampling.ground_moose` (``"sampling"`` only: nothing is compiled).
+    :param wmc: ``"exact"`` (default): the WMC layer of the compiled circuit.
+        ``"sampling"``: a :class:`mowl.nesy.sampling.SamplingWmc`; ``options`` are those of
+        :func:`mowl.nesy.sampling.sampling_layer` (``oracle``, ``estimator``,
+        ``n_samples``, ``sampler``, ``sampled``, ``open_world``, ``seed``, ``floor``, ...).
+
+    Use the result as the ``layer`` of :class:`SemanticLoss` or :class:`RsAwareLoss`.
+    """
+    if wmc == "exact":
+        if options:
+            raise TypeError(f"wmc='exact' takes no options, got {sorted(options)}.")
+        if not hasattr(source, "layer"):
+            raise ValueError("wmc='exact' needs a compiled MooseCircuit.")
+        return source.layer
+    if wmc == "sampling":
+        from mowl.nesy.sampling import sampling_layer
+        if hasattr(source, "circuit") and hasattr(source, "layer"):
+            options.setdefault("circuit", source.circuit)
+            source = source.theory
+        return sampling_layer(source, **options)
+    raise ValueError(f"wmc must be 'exact' or 'sampling', not {wmc!r}.")
+
+
 @dataclass
 class SemanticLoss:
     """``-log P(theory ∧ evidence)`` per example, averaged over the batch.
 
     :param layer: The :class:`~mowl.nesy.circuits.wmc_layer.WmcLayer` of the circuit
-        (``MooseCircuit.layer``).
+        (``MooseCircuit.layer``), or another layer from :func:`wmc_layer`.
     :param joint: Include the probability of the observed atoms (``P(theory ∧ evidence)``,
         the default). ``False`` clamps the observed atoms and drops that factor, which is
         what the source repository's ``SemanticLossWmc`` computes (the network then gets no
