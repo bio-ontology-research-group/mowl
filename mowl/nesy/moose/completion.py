@@ -4,7 +4,9 @@ Provenance: ported from the Moose repository (``moose/elpp/completion.py``, comm
 d431c593b91643754626622baaf7752896fec88b). Changes: nominal normal forms removed (see
 :mod:`mowl.nesy.moose.axioms`); the saturation of the role hierarchy is a proper
 transitive closure (the source loop could miss super-roles depending on iteration
-order); super-roles are also looked up for roles without an entry.
+order); super-roles are also looked up for roles without an entry; edges into a context are
+found through a reverse index instead of a scan over all edges (same conclusions, the
+saturation is no longer quadratic in the number of edges).
 
 This module implements the saturation calculus of Kazakov, Krötzsch &
 Simančík (*The Incredible ELK*, JAR 2014, §4) for the EL++ fragment we
@@ -224,9 +226,15 @@ class Completion:
                 result.sub_super[c].add(d)
                 worklist.append(("sub", c, d))
 
+        # Reverse index of the edges: target -> {(parent, role)}. The rules that walk
+        # back over the edges into a context look them up here instead of scanning all
+        # edges (which made the saturation quadratic).
+        incoming: dict[str, set[tuple[str, str]]] = defaultdict(set)
+
         def add_edge(c: str, r: str, d: str) -> None:
             if (r, d) not in result.edges[c]:
                 result.edges[c].add((r, d))
+                incoming[d].add((c, r))
                 worklist.append(("edge", c, r, d))
 
         # ----- Init rule R₀ --------------------------------------------
@@ -269,24 +277,19 @@ class Completion:
                 #     with D ⊑ ⊥  ⟹  X ⊑ ⊥
                 # i.e. unsat propagates *backwards* along edges.
                 if d == BOTTOM:
-                    for parent, role_set in result.edges.items():
-                        for (_role, target) in role_set:
-                            if target == c:
-                                add_sub(parent, BOTTOM)
+                    for parent, _role in list(incoming.get(c, ())):
+                        add_sub(parent, BOTTOM)
 
                 # Rule R∃⁻ (NF4): C ⊑ D and there is an R-edge (X, S, C)
                 #     with ∃S.D ⊑ E and S ⊑ R*  ⟹  X ⊑ E
                 # We trigger by walking back over edges to C.
-                for parent, role_set in list(result.edges.items()):
-                    for (role, target) in list(role_set):
-                        if target != c:
-                            continue
-                        # role might be a sub-role of the role used in NF4
-                        for super_role in result.role_sub.get(role, {role}):
-                            for nf4 in self._nf4_by_role_filler.get(
-                                (super_role, d), []
-                            ):
-                                add_sub(parent, nf4.sup)
+                for parent, role in list(incoming.get(c, ())):
+                    # role might be a sub-role of the role used in NF4
+                    for super_role in result.role_sub.get(role, {role}):
+                        for nf4 in self._nf4_by_role_filler.get(
+                            (super_role, d), []
+                        ):
+                            add_sub(parent, nf4.sup)
 
             else:  # item[0] == "edge"
                 _, c, r, d = item
@@ -313,15 +316,12 @@ class Completion:
                             add_edge(c, super_role, e)
                 # Symmetric: another edge into c with role r0 plus this
                 #            new edge gives a composition.
-                for parent, role_set in list(result.edges.items()):
-                    for (r0, target) in list(role_set):
-                        if target != c:
-                            continue
-                        for nf7 in self._nf7_by_pair.get((r0, r), []):
-                            for super_role in result.role_sub.get(
-                                nf7.sup, {nf7.sup}
-                            ):
-                                add_edge(parent, super_role, d)
+                for parent, r0 in list(incoming.get(c, ())):
+                    for nf7 in self._nf7_by_pair.get((r0, r), []):
+                        for super_role in result.role_sub.get(
+                            nf7.sup, {nf7.sup}
+                        ):
+                            add_edge(parent, super_role, d)
 
                 # Plain role-hierarchy lift: an R-edge is also an S-edge
                 # for every R ⊑ S.

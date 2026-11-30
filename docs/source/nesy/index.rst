@@ -9,5 +9,6 @@ be trained with the ontology as a constraint.
    :maxdepth: 1
 
    moose
+   proofs
    alc_circuit
    baobab

@@ -115,7 +115,11 @@ Scope and limits
   On random small ontologies, satisfiability, subsumption, ABox consistency and instance
   checking agree with ELK (``tests/nesy/test_moose.py``).
 * **Scaling:** one atom per concept name and individual and one per role name and ordered
-  pair of individuals. The SDD can grow exponentially; use small per-example domains.
+  pair of individuals. The SDD can grow exponentially; use small per-example domains, or
+  compile only what a query depends on with :class:`~mowl.nesy.moose.MooseProofs`
+  (:doc:`proofs`: proof-based compilation, top-k proofs, lower and upper bounds; note that
+  it computes the probability that a query is derived, not the probability that the whole
+  theory holds).
   :mod:`mowl.nesy.moose.modular` has the partitioning of a theory into modules that the
   source uses for its modular WMC.
 * **Optional dependency:** PySDD (``pip install pysdd``, extra ``nesy``). Everything except
