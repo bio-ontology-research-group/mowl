@@ -17,7 +17,7 @@ Problem families (``--families``), each with a size parameter:
 
 Columns: ``atoms``; ``sdd`` (PySDD's size: number of elements); ``nodes`` / ``elems`` /
 ``layers`` of the layered form; then milliseconds per forward+backward pass of a batch
-(median of the repeats, after a warm-up) for
+(fastest of the repeats, after a warm-up) for
 
 * ``rec``: the original path (recursive walk, probability space, then the logarithm);
 * ``lay``: the layered engine in log space (the default of ``WmcLayer.semantic_loss``);
@@ -101,7 +101,9 @@ FAMILIES = {"moose": (moose_theory, [2, 3, 4, 6]),
 
 def step_time(loss_fn, n_atoms: int, batch: int, device: torch.device, repeats: int,
               budget: float) -> float:
-    """Median seconds of forward + backward of ``loss_fn`` on a batch of float32 logits."""
+    """Seconds of forward + backward of ``loss_fn`` on a batch of float32 logits: the
+    fastest of the repeats (on a shared node single repeats, and sometimes most of them,
+    are slowed down by other jobs)."""
     torch.manual_seed(0)
     logits = torch.randn(batch, n_atoms, device=device, requires_grad=True)
 
@@ -122,7 +124,11 @@ def step_time(loss_fn, n_atoms: int, batch: int, device: torch.device, repeats: 
     while len(times) < repeats and (spent < budget or not times):
         times.append(step())
         spent += times[-1]
-    return statistics.median(times)
+    step_time.medians.append(statistics.median(times))
+    return min(times)
+
+
+step_time.medians = []
 
 
 def compile_timed(theory, **options):
@@ -240,7 +246,7 @@ def main(argv=None) -> int:
     parser.add_argument("--sizes", nargs="+", type=int, default=None,
                         help="sizes for every chosen family (default: per family)")
     parser.add_argument("--batch", type=int, default=32)
-    parser.add_argument("--repeats", type=int, default=7)
+    parser.add_argument("--repeats", type=int, default=15)
     parser.add_argument("--budget", type=float, default=60.0,
                         help="seconds after which a timing stops repeating")
     modes = ["none", "final", "auto", "adaptive"]
@@ -271,6 +277,8 @@ def main(argv=None) -> int:
     if args.out:
         with open(args.out, "w") as handle:
             json.dump({"torch": torch.__version__, "threads": torch.get_num_threads(),
+                       "timing": "fastest repeat", "medians_ms_in_order_of_measurement":
+                       [1e3 * m for m in step_time.medians],
                        "gpu": torch.cuda.get_device_name(0) if len(devices) > 1 else None,
                        "rows": rows}, handle, indent=1)
     return 0
