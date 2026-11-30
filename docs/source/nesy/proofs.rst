@@ -262,4 +262,13 @@ Scope and limits
 * Probabilistic *axioms* (a network that scores ``C ⊑ D``) are not input atoms; inputs are
   class and role assertions.
 * ``experiments/nesy/proof_compile_scaling.py`` reports atoms, circuit sizes and compile
-  times of the routes on growing ABoxes and TBoxes and on the Gene Ontology.
+  times of the routes on growing ABoxes and TBoxes and on the Gene Ontology. One run (one
+  CPU node, 120 s limit per whole-theory compilation): with a transitive role over a chain
+  of individuals the whole theory has 975 SDD nodes for 2 individuals (18 atoms), 10 million
+  nodes and 94 s for 4 (52 atoms), and does not finish for 5; the proof-based circuit of a
+  local query stays at 14 nodes up to 160 individuals (638 input atoms), that of ``⊥`` grows
+  linearly (1638 nodes at 160). The reachability query has one proof per path: 987 proofs
+  and 86 000 nodes at 16 individuals, more than 2000 proofs at 20; ``ProofBounds(10)``
+  compiles 40 individuals in 5 s with a gap of 0.375. On the Gene Ontology (44 244 classes,
+  saturated once in 21 s) with 100 individuals the whole theory would have 4.5 million
+  atoms; a class query compiles to a 4-node circuit in about 2 s, most of it slicing.

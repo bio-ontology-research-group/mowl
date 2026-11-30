@@ -742,7 +742,8 @@ def test_proof_probabilities_agree_with_elk(seed):
     p_inconsistent = 0.0
     p_instance = {(iri(c), iri(i)): 0.0 for c in onto.classes for i in onto.inds}
     for bits in itertools.product((False, True), repeat=len(inputs)):
-        added = [ax for ax, b in zip(owl_axioms, bits) if b and not onto.ontology.containsAxiom(ax)]
+        added = [ax for ax, b in zip(owl_axioms, bits)
+                 if b and not onto.ontology.containsAxiom(ax)]
         for ax in added:
             manager.addAxiom(onto.ontology, ax)
         oracle = SubsumptionOracle(onto.ontology, "elk")

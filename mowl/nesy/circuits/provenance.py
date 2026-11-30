@@ -144,7 +144,8 @@ def proof_sets(rules: Iterable[Rule], inputs: Collection[str], goals: Collection
                weights: Mapping[str, float] | None = None) -> dict[str, list[Proof]]:
     """Provenance of ``goals`` as sets of proofs over ``inputs``: the least fixpoint of
 
-    ``proofs(f) = reduce( [{f}] if f is an input  ∪  ⋃_{f ← b₁…bₙ} proofs(b₁) ⊗ … ⊗ proofs(bₙ) )``
+    ``proofs(f) = reduce( [{f}] if f is an input  ∪
+    ⋃_{f ← b₁…bₙ} proofs(b₁) ⊗ … ⊗ proofs(bₙ) )``
 
     where ``⊗`` unions one proof of every body atom and atoms in ``certain`` have the empty
     proof (true). With the default reducer (:class:`Exact`, absorption only) the result is
