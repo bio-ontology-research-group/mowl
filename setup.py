@@ -35,7 +35,7 @@ setuptools.setup(
         "click",
         "deprecated",
         "gensim>=4.3.0",
-        "JPype1==1.7.1",
+        "JPype1==1.8.1",
         "matplotlib",
         "networkx",
         "numpy",
