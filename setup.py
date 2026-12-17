@@ -45,7 +45,6 @@ setuptools.setup(
         "requests",
         "scikit-learn",
         "scipy<1.16.0",
-        "temp",
         "tqdm",
         "torch",
         "urllib3",
